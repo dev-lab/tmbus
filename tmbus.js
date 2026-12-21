@@ -1,14 +1,14 @@
 /**
- * tmbus JavaScript Library v1.0.0
+ * tmbus JavaScript Library v1.0.1
  * https://github.com/dev-lab/tmbus
  *
- * Copyright (c) 2023 Taras Greben
+ * Copyright (c) 2023-2026 Taras Greben
  * Released under the Apache License
  * https://dev-lab.github.com/tmbus/LICENSE
  */
 
 function ln(t) {
-	return t ? t.length || 0 : 0;
+	return t && t.length || 0;
 }
 
 function sNc(c, i) {
@@ -16,7 +16,7 @@ function sNc(c, i) {
 }
 
 function sIn(s, i, n) {
-	return i ? s.slice(0, i) + n + s.slice(i) : n + s;
+	return s.slice(0, i) + n + s.slice(i);
 }
 
 function p10(n, e) {
@@ -58,8 +58,8 @@ function ha2si(a) {
 }
 
 function i2s(v, n) {
-	var r = v ? v.toString() : "0", l = ln(r);
-	return n ? (l < n ? sNc("0", n - l) : "") + r : r;
+	var r = "" + (v || 0);
+	return sNc("0", n - ln(r)) + r;
 }
 
 function sum(a, b, e) {
@@ -75,7 +75,7 @@ function parseHs(s) {
 }
 
 function hs2i(s) {
-	return Number("0x" + s.replace(/^#/, ''));
+	return +("0x" + s.replace(/^#/, ''));
 }
 
 function hs2a(s) {
@@ -89,7 +89,7 @@ function hs2a(s) {
 }
 
 function b2hs(i) {
-	i = Number(i);
+	i = +i;
 	return (i < 16 ? "0" : "") + i.toString(16);
 }
 
@@ -105,12 +105,6 @@ function ba2i(a) {
 	var r = a[--i], m = i == 3 ? 0 : r&128 ? (r&=127, -(1<<i*8+7)) : 0;
 	while(i) r = (r<<8) + a[--i];
 	return r + m;
-}
-
-function ba2b(a) {
-	var i = ln(a), r = 0;
-	while(i) r = (r<<8) + a[--i];
-	return r;
 }
 
 function ba2bcd(a, x) {
@@ -279,7 +273,6 @@ var M = " meter", S = ["Heat" + M, "Cooling" + M, " (Volume measured at ", "retu
 	"Pressure" + M + " / pressure device", "A/D Converter", "Warm water" + M, "Calorific value", "Smoke detector / smoke alarm device", "Room sensor", "Gas detector", "Consumption" + M, "Sensor", "Breaker (electricity)",
 	"Valve (gas or water)", "Switching device", S[5] + " (display device)", S[5], "Waste water" + M, "Garbage", "Carbon dioxide", "Environmental" + M, "System device", "Communication controller",
 	"Unidirectional repeater", "Bidirectional repeater", S[6] + "(system side)", S[6] + "(meter side)", "Wired Adapter"],
-fD = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 3, 4, 5, 6, 7, 8, 9],
 vD = [0, 1, 2, 3, 10, 5, 22, 7, 8, 11, 12, 13, 14, 15, 16, 17,
 	27, 27, 27, 27, 23, 6, 18, 19, 20, 21, 24, 25, 26, 28, 28, 28,
 	29, 30, 31, 31, 31, 32, 33, 33, 34, 35, 36, 37, 37, 37, 37, 37,
@@ -301,10 +294,6 @@ function m2c(i) {
 
 function deManIdi(n) {
 	return m2c(n>>10) + m2c(n>>5) + m2c(n);
-}
-
-function deManId(a, n) {
-	return deManIdi(ii("ManID", 1, 2));
 }
 
 function deD(i) {
@@ -342,23 +331,18 @@ function pF() {
 	r.accessN = i();
 	r.status = i();
 	var s = deS(r), u1 = i(), u2 = i(), m = (u1>>6)|(u2>>4&0xC);
-	sD(m, D[fD[m]]);
+	sD(m, D[m < 10 ? m : m - 7]);
 	if(m > 9 && m < 15 && s) s = 2;
-	var x = nv(), y = nv(), ux = i2fu(u1&0x3f), vy = u2&0x3f, uy, v = 1;
-	x.storage = 0;
-	x.func = vFunc[0];
-	x.value = p10(ii("Counter 1", s), ux[1]);
-	x.unit = ux[0];
-	if(vy == 0x3e) uy = ux;
-	else {
-		v = 0;
-		if(vy != 0x3f) uy = i2fu(vy);
+	var ux = i2fu(u1&0x3f), vy = u2&0x3f;
+	function f(n, t, u) {
+		var x = nv(), v = ii("Counter " + n, s);
+		x.storage = t;
+		x.func = vFunc[0];
+		x.value = u ? p10(v, u[1]) : v;
+		x.unit = u ? u[0] : "";
 	}
-	y.storage = v;
-	y.func = vFunc[0];
-	v = ii("Counter 2", s);
-	y.value = uy ? p10(v, uy[1]) : v;
-	y.unit = uy ? uy[0] : "";
+	f(1, 0, ux);
+	f(2, vy == 0x3e ? 1 : 0, vy == 0x3e ? ux : vy != 0x3f && i2fu(vy));
 }
 
 function rif(i) {
@@ -611,7 +595,7 @@ function rv(v) {
 }
 
 function pV() {
-	r.manId = deManId(a, n);
+	r.manId = deManIdi(ii("ManID", 1, 2));
 	r.version = i(), i();
 	sD(c, deD(c));
 	r.accessN = i();

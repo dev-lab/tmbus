@@ -429,6 +429,6 @@ Result:
 * [Live M-Bus datagram decoder](https://dev-lab.github.io/tmbus/tmbus.htm)
 
 ## [License](./LICENSE)
-Copyright (c) 2023 Taras Greben
+Copyright (c) 2023-2026 Taras Greben
 
 Licensed under the [Apache License](./LICENSE).
