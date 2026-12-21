@@ -22,6 +22,32 @@ var parsedData = tmbus(mbusDatagram);
 </script>
 ```
 
+### Versioned releases & secure usage (SRI)
+For production use, pin a specific version rather than loading the unversioned root file. All published versions, checksums, and copy-paste HTML snippets are listed in the [versioned releases index](https://dev-lab.github.io/tmbus/v/) (and attached to [GitHub Releases](https://github.com/dev-lab/tmbus/releases)).
+
+Each release directory (`https://dev-lab.github.io/tmbus/v/<version>/`) provides:
+* `tmbus-<version>.js` and `tmbus-<version>.min.js`
+* `.sha256`, `.sha384`, and `.sha512` checksum files
+* `.sri` (Base64 SRI tokens for `sha256`, `sha384`, `sha512`) and `sri.txt`
+
+#### Browser usage with Subresource Integrity (SRI)
+Copy the `<script>` tag from the version page (for example, `https://dev-lab.github.io/tmbus/v/1.0.0/`):
+```html
+<script
+  src="https://dev-lab.github.io/tmbus/v/1.0.0/tmbus-1.0.0.min.js"
+  integrity="sha384-<hash-from-version-page>"
+  crossorigin="anonymous"></script>
+```
+When `integrity` and `crossorigin="anonymous"` are set, the browser verifies the cryptographic hash of the downloaded file before executing it and blocks the script if it does not match.
+
+#### CLI / CI checksum verification
+Before bundling a release into firmware or an application, you can download and verify its checksum (using `.sha256`, `.sha384`, or `.sha512`):
+```sh
+curl -fsSLO https://dev-lab.github.io/tmbus/v/1.0.0/tmbus-1.0.0.min.js
+curl -fsSLO https://dev-lab.github.io/tmbus/v/1.0.0/tmbus-1.0.0.min.js.sha384
+sha384sum -c tmbus-1.0.0.min.js.sha384
+```
+
 ## Reference
 
 ### Creating an M-Bus datagram
