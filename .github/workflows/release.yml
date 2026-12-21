@@ -1,0 +1,188 @@
+name: Release & GitHub Pages
+
+on:
+  push:
+    branches: ["main", "master"]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional existing tag to build/publish (e.g. v1.0.0)"
+        required: false
+        default: ""
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Package versioned artifacts and hashes
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v\.?[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "Invalid tag format: $TAG" >&2
+            exit 1
+          fi
+
+          VER="${TAG#v}"
+          VER="${VER#.}"
+
+          mkdir -p dist
+          cp tmbus.js "dist/tmbus-$VER.js"
+          cp tmbus.min.js "dist/tmbus-$VER.min.js"
+
+          (
+            cd dist
+            for f in "tmbus-$VER.js" "tmbus-$VER.min.js"; do
+              sha256sum "$f" > "$f.sha256"
+              sha384sum "$f" > "$f.sha384"
+              sha512sum "$f" > "$f.sha512"
+              {
+                echo "sha256-$(openssl dgst -sha256 -binary "$f" | openssl base64 -A)"
+                echo "sha384-$(openssl dgst -sha384 -binary "$f" | openssl base64 -A)"
+                echo "sha512-$(openssl dgst -sha512 -binary "$f" | openssl base64 -A)"
+              } > "$f.sri"
+            done
+
+            SRI_JS=$(grep '^sha384-' "tmbus-$VER.js.sri")
+            SRI_MIN=$(grep '^sha384-' "tmbus-$VER.min.js.sri")
+            BASE="https://$REPO_OWNER.github.io/$REPO_NAME/v/$VER"
+
+            cat > notes.md <<EOF
+          ### CDN Usage (with SRI verification)
+
+          Minified:
+          \`\`\`html
+          <script src="$BASE/tmbus-$VER.min.js" integrity="$SRI_MIN" crossorigin="anonymous"></script>
+          \`\`\`
+
+          Unminified:
+          \`\`\`html
+          <script src="$BASE/tmbus-$VER.js" integrity="$SRI_JS" crossorigin="anonymous"></script>
+          \`\`\`
+          EOF
+            cp notes.md sri.txt
+          )
+
+      - name: Publish GitHub Release & trigger Pages rebuild
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          DEF_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/tmbus-* dist/sri.txt --clobber
+            gh release edit "$TAG" --notes-file dist/notes.md
+          else
+            gh release create "$TAG" dist/tmbus-* dist/sri.txt \
+              --title "tmbus $TAG" \
+              --notes-file dist/notes.md
+          fi
+
+          gh api -X POST "repos/$REPO_OWNER/$REPO_NAME/actions/workflows/release.yml/dispatches" \
+            -f "ref=$DEF_BRANCH"
+
+  pages:
+    if: github.ref_type != 'tag' && github.event.inputs.tag == ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/configure-pages@v5
+
+      - name: Bundle versioned releases and generate Jekyll index pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          mkdir -p v
+          VERS=""
+          for tag in $(gh release list --limit 100 --json tagName,isDraft -q '.[] | select(.isDraft | not) | .tagName'); do
+            printf '%s' "$tag" | grep -Eq '^v\.?[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$' || continue
+            ver="${tag#v}"
+            ver="${ver#.}"
+            mkdir -p "v/$ver"
+            if gh release download "$tag" -D "v/$ver" -p 'tmbus-*' -p 'sri.txt' 2>/dev/null; then
+              VERS="$VERS$ver\n"
+              {
+                echo "---"
+                echo "title: tmbus v$ver"
+                echo "---"
+                echo "# tmbus v$ver"
+                echo ""
+                echo "[All versions](../)"
+                echo ""
+                for f in "v/$ver"/tmbus-* "v/$ver"/sri.txt; do
+                  [ -f "$f" ] || continue
+                  fn=$(basename "$f")
+                  echo "* [$fn]($fn)"
+                done
+                if [ -f "v/$ver/tmbus-$ver.min.js.sri" ]; then
+                  sri=$(grep '^sha384-' "v/$ver/tmbus-$ver.min.js.sri")
+                  url="https://$REPO_OWNER.github.io/$REPO_NAME/v/$ver/tmbus-$ver.min.js"
+                  echo ""
+                  echo "### HTML snippet"
+                  echo ""
+                  echo '```html'
+                  echo "<script src=\"$url\" integrity=\"$sri\" crossorigin=\"anonymous\"></script>"
+                  echo '```'
+                fi
+              } > "v/$ver/index.md"
+            else
+              rmdir "v/$ver" 2>/dev/null || true
+            fi
+          done
+
+          {
+            echo "---"
+            echo "title: tmbus releases"
+            echo "---"
+            echo "# tmbus releases"
+            echo ""
+            echo "[Home](../)"
+            echo ""
+            printf '%b' "$VERS" | sort -rV | while IFS= read -r ver; do
+              [ -n "$ver" ] || continue
+              echo "* [v$ver]($ver/) — [min]($ver/tmbus-$ver.min.js) | [full]($ver/tmbus-$ver.js)"
+            done
+          } > "v/index.md"
+
+      - name: Build Jekyll site
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./
+          destination: ./_site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
