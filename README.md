@@ -8,6 +8,7 @@ A data frame sent over M-Bus from one device to another is called a **datagram**
 ## Features
 * Can parse M-Bus datagrams according to [M-Bus rev. 4.8 specification](https://m-bus.com/assets/downloads/MBDOC48.PDF).
 * Supported additional device types from [OMS Specification Issue 4.5.1 / 2022-12](https://oms-group.org/en/open-metering-system/oms-specification#c2304) ([OMS Specification Issue 4.5.1 / 2022-12 Archive](https://oms-group.org/fileadmin/files/download4all/omsSpezifikationen/generation4/spezifikation/Release-Archiev/Release_2022-12.zip)).
+* Supports EN 13757-3 date/time century encoding and recurring wildcard values (`.r = true`).
 * Helper functions available for M-Bus datagram creation and for unit conversions.
 * The test page to evaluate the capabilities of the library is available here: [Live M-Bus datagram decoder](https://dev-lab.github.io/tmbus/tmbus.htm).
 
@@ -106,6 +107,28 @@ Name|Type|Description
 #### Returns:
 
 An object representing an M-Bus datagram
+
+#### Date and Time values (`Time Point`)
+
+For date (`CP16`) and date/time (`CP32` / `CP48`) records, `value` is an object with a `toString()` method and the following properties:
+
+| Name | Type | Description |
+| :--- | :--- | :--- |
+| `rawC` | number | Optional (`CP32`). Raw 2-bit `hundred year` field (`0..3`) |
+| `rawY` | number | Raw 7-bit year value (`0..127`) from the datagram (`127` = every year) |
+| `y` | number \| null | Calculated 4-digit year, or `null` if `rawY >= 100` (wildcard / reserved) |
+| `m` | number | Month (`1..12`, or `15` = every month) |
+| `d` | number | Day (`1..31`, or `0` = every day) |
+| `hr` | number | Optional (time records). Hour (`0..23`, or `31` = every hour) |
+| `mi` | number | Optional (time records). Minute (`0..59`, or `63` = every minute) |
+| `se` | number | Optional (`CP48`). Second (`0..59`, or `63` = every second) |
+| `r` | boolean | Optional. Present and `true` if the value contains any recurring wildcard (`d = 0`, `m = 15`, `rawY = 127`, `hr = 31`, `mi = 63`, `se = 63`) |
+| `s` | boolean | Optional. Present and `true` if summer time (DST) flag is set |
+| `i` | boolean | Optional. Present and `true` if the time is marked invalid |
+| `ly` | boolean | Optional (`CP48`). Present and `true` if leap year flag is set |
+| `dw` | number | Optional (`CP48`). Day of week (`1` = Monday .. `7` = Sunday) |
+| `wk` | number | Optional (`CP48`). Week number (`1..53`) |
+| `dst` | number | Optional (`CP48`). Daylight saving deviation in hours (`-3..-1`, `1..3`) |
 
 #### Examples:
 

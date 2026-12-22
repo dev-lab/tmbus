@@ -1,5 +1,5 @@
 /**
- * tmbus JavaScript Library v1.0.1
+ * tmbus JavaScript Library v1.1.0
  * https://github.com/dev-lab/tmbus
  *
  * Copyright (c) 2023-2026 Taras Greben
@@ -143,32 +143,46 @@ function ba2s(a) {
 	return r.join("");
 }
 
-function date(y, m, d) {
-	return {
-		rawY: y, y: 1900 + y + (y < 100 ? 100 : 0), m: m, d: d,
+function date(y, m, d, c) {
+	var r = {
+		rawY: y, rawC: c, y: y < 100 ? 1900 + (c || y < 81) * 100 + y : null, m: m, d: d,
 		toString: function() {
-			var t = this, r = i2s(d, 2) + "." + i2s(m, 2) + "." + t.y;
-			if(t.hr !== undefined) r += " " + i2s(t.hr, 2) + ":" + i2s(t.mi, 2)
-				+ (t.se !== undefined ? (":" + i2s(t.se, 2)) : "");
-			if(t.s) r += " (summer)";
-			if(t.i) r += " (invalid)";
-			return r;
+			function f(v, x) {
+				return v == x ? "**" : i2s(v, 2);
+			}
+			var t = this, s = f(d, 0) + "." + f(m % 15, 0) + "." + (y == 127 ? "****" : t.y);
+			if(t.hr >= 0) s += " " + f(t.hr, 31) + ":" + f(t.mi, 63)
+				+ (t.se >= 0 ? (":" + f(t.se, 63)) : "");
+			if(t.r) s += " (recurring)";
+			if(t.s) s += " (summer)";
+			if(t.i) s += " (invalid)";
+			return s;
 		}
 	};
+	if(y == 127 || m == 15 || !d) r.r = true;
+	return r;
 }
 
-function i2d(i) {
-	return i ? date(i>>5&7|i>>9&0x78, i>>8&0xF, i&0x1F) : null;
+function i2d(i, c) {
+	return i ? date(i>>5&7|i>>9&0x78, i>>8&0xF, i&0x1F, c) : null;
 }
 
 function i2t(i) {
-	var l = ln(i) || 0, b = l > 5 ? 1 : 0, s = b ? i[--l] : 0, i = l ? ba2b(i.slice(b, l)) : i;
-	if(!i) return null;
-	var r = i2d(i>>16);
-	r.hr = i>>8&0x1F;
-	r.mi = i&0x3F;
-	if(b) r.se = s&0x3F;
-	if(i&0x8000) r.s = true;
+	var l = ln(i), b = l > 5, a = i, t;
+	i = l ? ba2i(b ? i.slice(1, 5) : i) : i;
+	if(!(b ? i | a[0] | a[5] : i)) return null;
+	var r = i2d(i>>16, b ? undefined : i>>13&3) || date(0, 0, 0);
+	if((r.hr = i>>8&0x1F) == 31 | (r.mi = i&0x3F) == 63) r.r = true;
+	if(b) {
+		t = a[0];
+		if((r.se = t&0x3F) == 63) r.r = true;
+		if(t&0x80) r.ly = true;
+		if(t = i>>13&7) r.dw = t;
+		t = a[5];
+		if(l = t&0x3F) r.wk = l;
+		if(t >>= 6) r.dst = i&0x40 ? t : -t;
+	}
+	if(b ? a[0]&0x40 : i&0x8000) r.s = true;
 	if(i&0x80) r.i = true;
 	return r;
 }
